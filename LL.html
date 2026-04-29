@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LL(1) Parser Engine & Syntax Tree</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        .chart-container { 
+            position: relative; 
+            width: 100%; 
+            max-width: 500px; 
+            margin-left: auto; 
+            margin-right: auto; 
+            height: 250px; 
+            max-height: 300px; 
+        }
+        .tab-content { display: none; }
+        .tab-content.active { 
+            display: block; 
+            animation: fadeIn 0.4s ease-out forwards; 
+        }
+        @keyframes fadeIn { 
+            from { opacity: 0; transform: translateY(10px); } 
+            to { opacity: 1; transform: translateY(0); } 
+        }
+        .stack-item { transition: all 0.3s ease; }
+        .tree-node {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            position: relative;
+        }
+        .tree-children {
+            display: flex;
+            gap: 0.5rem;
+            margin-top: 1rem;
+            position: relative;
+        }
+        /* Hierarchy connector lines using CSS borders instead of SVG */
+        .tree-children::before {
+            content: '';
+            position: absolute;
+            top: -0.5rem;
+            left: 50%;
+            width: 2px;
+            height: 0.5rem;
+            background: #D0C9BE;
+        }
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #F9F7F3; }
+        ::-webkit-scrollbar-thumb { background: #E5E0D8; border-radius: 10px; }
+        ::-webkit-scrollbar-thumb:hover { background: #D0C9BE; }
+    </style>
+</head>
+<body class="bg-[#F9F7F3] text-[#4A4443] font-sans antialiased min-h-screen flex flex-col">
+
+    <!-- Chosen Palette: Warm Neutrals (Alabaster, Stone, Warm Amber/Rust accents) -->
+    <!-- Application Structure Plan: The application uses a task-oriented layout. Step 1 (Grammar) focuses on language design, Step 2 (Analysis) provides a dashboard of mathematical sets, and Step 3 (Simulator) acts as an execution environment. The simulator has been expanded to include a Syntax Tree view, which translates sequential stack logic into a hierarchical organization. This structure is chosen because it mimics the real-world flow of language processing in software engineering. -->
+    <!-- Visualization & Content Choices: 
+         - Grammar Dashboard -> Goal: Explain Complexity -> Method: Chart.js Doughnut -> Logic: Quantifies language rules.
+         - Parsing Table -> Goal: Organize Decision Matrix -> Method: Interactive Grid -> Logic: Shows the deterministic paths.
+         - Syntax Tree -> Goal: Visualize Relationships -> Method: Recursive HTML/CSS Tree Component -> Justification: Complies with NO SVG mandate by using CSS flexbox and borders for connectivity. 
+    -->
+    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+
+    <header class="bg-white shadow-sm border-b border-[#E5E0D8] sticky top-0 z-50">
+        <div class="max-w-6xl mx-auto px-6 py-4 flex flex-col md:flex-row justify-between items-center gap-4">
+            <div>
+                <h1 class="text-xl font-bold text-[#332F2E] tracking-tight flex items-center gap-2">
+                    <span class="w-2 h-6 bg-[#B35A2D] rounded-full"></span>
+                    LL(1) Parser Engine
+                </h1>
+                <p class="text-xs text-[#7A7371]">Functional Predictive Parsing & Syntax Tree Generator</p>
+            </div>
+            <nav class="flex space-x-1 bg-[#F0EBE1] p-1 rounded-lg">
+                <button onclick="switchTab('grammar-tab')" id="btn-grammar-tab" class="nav-btn px-4 py-2 text-xs font-bold rounded-md bg-white text-[#B35A2D] shadow-sm transition-all uppercase tracking-wider">1. Grammar</button>
+                <button onclick="switchTab('analysis-tab')" id="btn-analysis-tab" class="nav-btn px-4 py-2 text-xs font-bold rounded-md text-[#7A7371] hover:bg-[#E5E0D8] transition-all uppercase tracking-wider">2. Analysis</button>
+                <button onclick="switchTab('simulator-tab')" id="btn-simulator-tab" class="nav-btn px-4 py-2 text-xs font-bold rounded-md text-[#7A7371] hover:bg-[#E5E0D8] transition-all uppercase tracking-wider">3. Simulator</button>
+            </nav>
+        </div>
+    </header>
+
+    <main class="flex-grow max-w-6xl mx-auto px-6 py-8 w-full">
+
+        <!-- TAB 1: GRAMMAR DEFINITION -->
+        <section id="grammar-tab" class="tab-content active">
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                <div class="lg:col-span-2 space-y-6">
+                    <div class="bg-white p-6 rounded-2xl shadow-sm border border-[#E5E0D8]">
+                        <h2 class="text-xl font-bold text-[#332F2E] mb-2">Grammar Input</h2>
+                        <p class="text-sm text-[#7A7371] mb-4">Define your Context-Free Grammar. The engine will automatically identify Start Symbols, Terminals, and Non-Terminals.</p>
+                        <textarea id="grammar-input" class="w-full h-64 p-4 font-mono text-sm bg-[#F9F7F3] border border-[#E5E0D8] rounded-xl focus:ring-2 focus:ring-[#B35A2D] outline-none transition-all resize-none text-[#332F2E]" 
+placeholder="E -> T E'
+E' -> + T E' | eps
+T -> F T'
+T' -> * F T' | eps
+F -> ( E ) | id">E -> T E'
+E' -> + T E' | eps
+T -> F T'
+T' -> * F T' | eps
+F -> ( E ) | id</textarea>
+                        <div class="mt-4 flex flex-wrap gap-3">
+                            <button onclick="processGrammar()" class="bg-[#B35A2D] hover:bg-[#8A4522] text-white px-6 py-2 rounded-xl text-sm font-bold shadow-md transition-all">Analyze Grammar</button>
+                            <button onclick="resetGrammar()" class="border border-[#E5E0D8] text-[#7A7371] px-6 py-2 rounded-xl text-sm font-bold hover:bg-[#F0EBE1] transition-all">Reset to Default</button>
+                        </div>
+                    </div>
+
+                    <div class="bg-white p-6 rounded-2xl shadow-sm border border-[#E5E0D8]">
+                        <h3 class="font-bold text-[#332F2E] mb-3">Syntax Rules</h3>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm text-[#5C5553]">
+                            <div class="flex items-start gap-2">
+                                <span class="text-[#B35A2D] font-bold">→</span>
+                                <span>Use <code>-></code> or <code>→</code> for productions.</span>
+                            </div>
+                            <div class="flex items-start gap-2">
+                                <span class="text-[#B35A2D] font-bold">|</span>
+                                <span>Use <code>|</code> to separate alternatives.</span>
+                            </div>
+                            <div class="flex items-start gap-2">
+                                <span class="text-[#B35A2D] font-bold">ε</span>
+                                <span>Use <code>eps</code> or <code>ε</code> for empty strings.</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="space-y-6">
+                    <div id="validation-panel" class="bg-white p-6 rounded-2xl shadow-sm border border-[#E5E0D8]">
+                        <h3 class="font-bold text-[#332F2E] mb-4">Validation Status</h3>
+                        <div id="validation-status" class="flex flex-col items-center justify-center py-6 text-center">
+                            <div class="w-12 h-12 rounded-full bg-[#F0EBE1] flex items-center justify-center mb-4">
+                                <span class="text-[#7A7371] font-bold">?</span>
+                            </div>
+                            <p class="text-sm text-[#7A7371]">Enter grammar and click "Analyze" to validate LL(1) compatibility.</p>
+                        </div>
+                    </div>
+
+                    <div class="bg-[#FDFBF7] p-6 rounded-2xl border border-[#E5E0D8]">
+                        <h3 class="font-bold text-[#332F2E] mb-2 text-sm uppercase tracking-widest">Complexity Metrics</h3>
+                        <div class="chart-container">
+                            <canvas id="grammarChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 2: MATHEMATICAL ANALYSIS -->
+        <section id="analysis-tab" class="tab-content">
+            <div class="mb-8">
+                <h2 class="text-3xl font-semibold text-[#332F2E] mb-4">Analytical Derivations</h2>
+                <p class="text-lg leading-relaxed text-[#5C5553]">
+                    Explore the derived sets required for deterministic parsing. The <strong>Parsing Table</strong> acts as the final decision matrix for the simulation engine.
+                </p>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-8 mb-8">
+                <div class="bg-white p-6 rounded-2xl shadow-sm border border-[#E5E0D8] overflow-hidden">
+                    <h3 class="font-bold text-[#332F2E] mb-4 border-b border-[#F0EBE1] pb-2">First Sets</h3>
+                    <div class="overflow-x-auto">
+                        <table id="first-table" class="w-full text-left text-sm">
+                            <thead>
+                                <tr class="text-[#7A7371] border-b border-[#F0EBE1]">
+                                    <th class="py-2">Non-Terminal</th>
+                                    <th class="py-2">Set</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-[#F0EBE1]"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="bg-white p-6 rounded-2xl shadow-sm border border-[#E5E0D8] overflow-hidden">
+                    <h3 class="font-bold text-[#332F2E] mb-4 border-b border-[#F0EBE1] pb-2">Follow Sets</h3>
+                    <div class="overflow-x-auto">
+                        <table id="follow-table" class="w-full text-left text-sm">
+                            <thead>
+                                <tr class="text-[#7A7371] border-b border-[#F0EBE1]">
+                                    <th class="py-2">Non-Terminal</th>
+                                    <th class="py-2">Set</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-[#F0EBE1]"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-white p-6 rounded-2xl shadow-sm border border-[#E5E0D8] overflow-hidden">
+                <h3 class="font-bold text-[#332F2E] mb-4 border-b border-[#F0EBE1] pb-2">Predictive Parsing Table</h3>
+                <div class="overflow-x-auto">
+                    <table id="parsing-table" class="w-full text-left text-xs border-collapse">
+                        <thead id="parsing-table-head"></thead>
+                        <tbody id="parsing-table-body" class="divide-y divide-[#F0EBE1]"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 3: SIMULATOR -->
+        <section id="simulator-tab" class="tab-content">
+            <div class="mb-8">
+                <h2 class="text-3xl font-semibold text-[#332F2E] mb-4">Parsing Simulator & Syntax Tree</h2>
+                <p class="text-lg leading-relaxed text-[#5C5553]">
+                    Observe the parser as it builds a hierarchical representation of your input. This view links the sequential stack operations to the overall <strong>Syntax Tree</strong>.
+                </p>
+            </div>
+
+            <div class="bg-white p-6 rounded-2xl shadow-sm border border-[#E5E0D8] mb-8">
+                <div class="flex flex-col md:flex-row gap-4 items-end">
+                    <div class="flex-grow">
+                        <label class="block text-xs font-bold text-[#7A7371] uppercase mb-2">Input String</label>
+                        <input type="text" id="parser-input" class="w-full px-4 py-3 bg-[#F9F7F3] border border-[#E5E0D8] rounded-xl outline-none focus:ring-2 focus:ring-[#B35A2D]" placeholder="id + id * id">
+                    </div>
+                    <button onclick="startSimulation()" class="bg-[#B35A2D] text-white px-8 py-3 rounded-xl font-bold shadow-md hover:bg-[#8A4522] transition-all">Generate Tree</button>
+                </div>
+            </div>
+
+            <div id="simulation-viewer" class="space-y-8 hidden">
+                <!-- TOP SECTION: TREE VIEWER -->
+                <div class="bg-white p-8 rounded-2xl shadow-sm border border-[#E5E0D8] overflow-x-auto min-h-[400px]">
+                    <h3 class="font-bold text-[#332F2E] mb-6 text-center">Syntax Tree Visualization</h3>
+                    <div id="tree-root-container" class="flex justify-center py-4">
+                        <!-- Tree generated here -->
+                    </div>
+                </div>
+
+                <!-- BOTTOM SECTION: STACK & LOG -->
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                    <div class="bg-white p-6 rounded-2xl shadow-sm border border-[#E5E0D8] h-[400px] flex flex-col">
+                        <h3 class="font-bold text-[#332F2E] mb-4">Parser Stack</h3>
+                        <div id="visual-stack" class="flex-grow flex flex-col-reverse gap-1 overflow-y-auto p-4 bg-[#F9F7F3] rounded-xl border border-[#E5E0D8]">
+                            <!-- Stack items injected here -->
+                        </div>
+                    </div>
+
+                    <div class="lg:col-span-2 space-y-4">
+                        <div class="bg-white p-6 rounded-2xl shadow-sm border border-[#E5E0D8] h-[330px] flex flex-col">
+                            <h3 class="font-bold text-[#332F2E] mb-4">Execution Log</h3>
+                            <div id="sim-log-container" class="flex-grow overflow-y-auto font-mono text-xs space-y-2 p-4 bg-[#F9F7F3] rounded-xl border border-[#E5E0D8]">
+                                <!-- Log entries -->
+                            </div>
+                        </div>
+
+                        <div id="sim-controls" class="flex justify-between items-center p-4 bg-[#FDFBF7] rounded-xl border border-[#E5E0D8]">
+                            <div class="flex items-center gap-4">
+                                <button onclick="stepSimulation()" id="step-btn" class="bg-[#B35A2D] text-white px-6 py-2 rounded-lg text-sm font-bold disabled:opacity-50 transition-all hover:bg-[#8A4522]">Next Parser Step</button>
+                                <span id="step-counter" class="text-xs font-bold text-[#7A7371]">Step: 0</span>
+                            </div>
+                            <div id="sim-result" class="text-sm font-bold italic"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="sim-placeholder" class="py-20 text-center text-[#7A7371] border-2 border-dashed border-[#E5E0D8] rounded-2xl">
+                <p>Provide an input string to begin constructing the Syntax Tree.</p>
+            </div>
+        </section>
+
+    </main>
+
+    <footer class="bg-white border-t border-[#E5E0D8] py-6 mt-auto">
+        <div class="max-w-6xl mx-auto px-6 flex flex-col md:flex-row justify-between items-center gap-4 text-xs text-[#7A7371]">
+            <p>© 2026 LL(1) Parser Engine Mechanics Explorer.</p>
+            <div class="flex gap-4 items-center">
+                <span class="w-2 h-2 rounded-full bg-green-500"></span>
+                <span>Active Simulator Mode</span>
+            </div>
+        </div>
+    </footer>
+
+    <script>
+        // --- DATA ARCHITECTURE ---
+        let G = {
+            grammar: {},
+            nonTerminals: [],
+            terminals: [],
+            startSymbol: "",
+            firstSets: {},
+            followSets: {},
+            parsingTable: {},
+            conflicts: []
+        };
+
+        // Node Structure: { symbol: "", children: [], isTerminal: bool }
+        let Sim = {
+            stack: [], // Stores { symbol: "", nodeRef: Object }
+            input: [],
+            steps: 0,
+            active: false,
+            root: null
+        };
+
+        const EPS = "eps";
+        const EOF = "$";
+
+        // --- NAVIGATION ---
+        function switchTab(tabId) {
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+            document.querySelectorAll('.nav-btn').forEach(el => {
+                el.classList.remove('bg-white', 'text-[#B35A2D]', 'shadow-sm');
+                el.classList.add('text-[#7A7371]');
+            });
+            document.getElementById(tabId).classList.add('active');
+            const btn = document.getElementById('btn-' + tabId);
+            btn.classList.add('bg-white', 'text-[#B35A2D]', 'shadow-sm');
+            btn.classList.remove('text-[#7A7371]');
+        }
+
+        // --- GRAMMAR ENGINE ---
+        function processGrammar() {
+            const raw = document.getElementById('grammar-input').value;
+            const lines = raw.split('\n').filter(l => l.trim());
+            
+            G.grammar = {};
+            G.nonTerminals = [];
+            G.terminals = [];
+            G.conflicts = [];
+            
+            lines.forEach((line, idx) => {
+                const parts = line.split(/->|→/).map(s => s.trim());
+                if(parts.length < 2) return;
+                
+                const lhs = parts[0];
+                if(idx === 0) G.startSymbol = lhs;
+                if(!G.nonTerminals.includes(lhs)) G.nonTerminals.push(lhs);
+                
+                if(!G.grammar[lhs]) G.grammar[lhs] = [];
+                const alts = parts[1].split('|').map(s => s.trim());
+                alts.forEach(alt => {
+                    const symbols = alt.split(/\s+/).filter(s => s !== "");
+                    G.grammar[lhs].push(symbols.map(s => s === "ε" ? EPS : s));
+                });
+            });
+
+            const terms = new Set();
+            Object.values(G.grammar).flat().flat().forEach(s => {
+                if(!G.nonTerminals.includes(s) && s !== EPS) terms.add(s);
+            });
+            G.terminals = Array.from(terms);
+            G.terminals.push(EOF);
+
+            computeFirst();
+            computeFollow();
+            buildTable();
+            updateAnalysisUI();
+            updateValidationUI();
+            updateComplexityChart();
+            switchTab('analysis-tab');
+        }
+
+        function computeFirst() {
+            G.firstSets = {};
+            G.nonTerminals.forEach(nt => G.firstSets[nt] = new Set());
+            let changed = true;
+            while(changed) {
+                changed = false;
+                G.nonTerminals.forEach(nt => {
+                    const beforeSize = G.firstSets[nt].size;
+                    G.grammar[nt].forEach(prod => {
+                        let i = 0;
+                        while(i < prod.length) {
+                            const symbol = prod[i];
+                            if(symbol === EPS) { G.firstSets[nt].add(EPS); break; }
+                            else if(!G.nonTerminals.includes(symbol)) { G.firstSets[nt].add(symbol); break; }
+                            else {
+                                G.firstSets[symbol].forEach(s => { if(s !== EPS) G.firstSets[nt].add(s); });
+                                if(!G.firstSets[symbol].has(EPS)) break;
+                                i++;
+                                if(i === prod.length) G.firstSets[nt].add(EPS);
+                            }
+                        }
+                    });
+                    if(G.firstSets[nt].size !== beforeSize) changed = true;
+                });
+            }
+        }
+
+        function computeFollow() {
+            G.followSets = {};
+            G.nonTerminals.forEach(nt => G.followSets[nt] = new Set());
+            G.followSets[G.startSymbol].add(EOF);
+            let changed = true;
+            while(changed) {
+                changed = false;
+                G.nonTerminals.forEach(lhs => {
+                    G.grammar[lhs].forEach(prod => {
+                        for(let i = 0; i < prod.length; i++) {
+                            const B = prod[i];
+                            if(G.nonTerminals.includes(B)) {
+                                const beforeSize = G.followSets[B].size;
+                                let derivesEps = true;
+                                for(let j = i + 1; j < prod.length; j++) {
+                                    const next = prod[j];
+                                    if(!G.nonTerminals.includes(next)) { G.followSets[B].add(next); derivesEps = false; break; }
+                                    else {
+                                        G.firstSets[next].forEach(f => { if(f !== EPS) G.followSets[B].add(f); });
+                                        if(!G.firstSets[next].has(EPS)) { derivesEps = false; break; }
+                                    }
+                                }
+                                if(derivesEps) G.followSets[lhs].forEach(f => G.followSets[B].add(f));
+                                if(G.followSets[B].size !== beforeSize) changed = true;
+                            }
+                        }
+                    });
+                });
+            }
+        }
+
+        function buildTable() {
+            G.parsingTable = {};
+            G.nonTerminals.forEach(nt => {
+                G.parsingTable[nt] = {};
+                G.terminals.forEach(t => G.parsingTable[nt][t] = null);
+            });
+            G.nonTerminals.forEach(nt => {
+                G.grammar[nt].forEach(prod => {
+                    const firstProd = new Set();
+                    let derivesEps = true;
+                    for(const s of prod) {
+                        if(s === EPS) break;
+                        if(!G.nonTerminals.includes(s)) { firstProd.add(s); derivesEps = false; break; }
+                        else {
+                            G.firstSets[s].forEach(f => { if(f !== EPS) firstProd.add(f); });
+                            if(!G.firstSets[s].has(EPS)) { derivesEps = false; break; }
+                        }
+                    }
+                    firstProd.forEach(a => {
+                        if(G.parsingTable[nt][a]) G.conflicts.push(`Conflict at [${nt}, ${a}]`);
+                        G.parsingTable[nt][a] = prod;
+                    });
+                    if(derivesEps) {
+                        G.followSets[nt].forEach(b => {
+                            if(G.parsingTable[nt][b]) G.conflicts.push(`Conflict at [${nt}, ${b}]`);
+                            G.parsingTable[nt][b] = prod;
+                        });
+                    }
+                });
+            });
+        }
+
+        // --- UI UPDATES ---
+        function updateAnalysisUI() {
+            const fBody = document.querySelector('#first-table tbody');
+            const flBody = document.querySelector('#follow-table tbody');
+            fBody.innerHTML = ""; flBody.innerHTML = "";
+            G.nonTerminals.forEach(nt => {
+                fBody.innerHTML += `<tr><td class="py-2 font-mono font-bold">${nt}</td><td class="py-2">{ ${Array.from(G.firstSets[nt]).join(', ')} }</td></tr>`;
+                flBody.innerHTML += `<tr><td class="py-2 font-mono font-bold">${nt}</td><td class="py-2">{ ${Array.from(G.followSets[nt]).join(', ')} }</td></tr>`;
+            });
+            const pHead = document.getElementById('parsing-table-head');
+            const pBody = document.getElementById('parsing-table-body');
+            let headHtml = `<tr class="text-[#7A7371] border-b border-[#F0EBE1]"><th class="py-2 px-2">NT \\ T</th>`;
+            G.terminals.forEach(t => headHtml += `<th class="py-2 px-2">${t}</th>`);
+            pHead.innerHTML = headHtml + "</tr>";
+            let bodyHtml = "";
+            G.nonTerminals.forEach(nt => {
+                bodyHtml += `<tr><td class="py-2 px-2 font-bold bg-[#FDFBF7]">${nt}</td>`;
+                G.terminals.forEach(t => {
+                    const prod = G.parsingTable[nt][t];
+                    bodyHtml += `<td class="py-2 px-2">${prod ? nt + ' → ' + prod.join(' ') : '-'}</td>`;
+                });
+                bodyHtml += "</tr>";
+            });
+            pBody.innerHTML = bodyHtml;
+        }
+
+        function updateValidationUI() {
+            const panel = document.getElementById('validation-status');
+            if(G.conflicts.length === 0) {
+                panel.innerHTML = `<div class="w-12 h-12 rounded-full bg-green-100 flex items-center justify-center mb-4 text-green-700 font-bold">✓</div><p class="text-sm font-bold text-green-700">Valid LL(1) Grammar</p>`;
+            } else {
+                panel.innerHTML = `<div class="w-12 h-12 rounded-full bg-red-100 flex items-center justify-center mb-4 text-red-700 font-bold">!</div><p class="text-sm font-bold text-red-700">Conflict Detected</p>`;
+            }
+        }
+
+        function updateComplexityChart() {
+            const ctx = document.getElementById('grammarChart').getContext('2d');
+            if(window.gChart) window.gChart.destroy();
+            window.gChart = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: ['Non-Terminals', 'Terminals', 'Rules'],
+                    datasets: [{
+                        data: [G.nonTerminals.length, G.terminals.length - 1, Object.values(G.grammar).flat().length],
+                        backgroundColor: ['#B35A2D', '#D0C9BE', '#8A4522'],
+                        borderWidth: 0
+                    }]
+                },
+                options: { responsive: true, maintainAspectRatio: false, cutout: '70%', plugins: { legend: { display: false } } }
+            });
+        }
+
+        // --- SIMULATION ENGINE ---
+        function startSimulation() {
+            const raw = document.getElementById('parser-input').value;
+            Sim.input = raw.split(/\s+/).filter(s => s !== "");
+            Sim.input.push(EOF);
+            
+            // Create root node
+            Sim.root = { symbol: G.startSymbol, children: [], isTerminal: false };
+            Sim.stack = [{ symbol: EOF, nodeRef: null }, { symbol: G.startSymbol, nodeRef: Sim.root }];
+            Sim.steps = 0;
+            Sim.active = true;
+
+            document.getElementById('simulation-viewer').classList.remove('hidden');
+            document.getElementById('sim-placeholder').classList.add('hidden');
+            document.getElementById('sim-log-container').innerHTML = "";
+            document.getElementById('sim-result').textContent = "Constructing Tree...";
+            document.getElementById('step-btn').disabled = false;
+            
+            updateSimUI();
+            addLog("Simulation started. Building Syntax Tree for: " + raw);
+        }
+
+        function stepSimulation() {
+            if(!Sim.active) return;
+            const topObj = Sim.stack[Sim.stack.length - 1];
+            const top = topObj.symbol;
+            const node = topObj.nodeRef;
+            const current = Sim.input[0];
+            
+            Sim.steps++;
+            document.getElementById('step-counter').textContent = "Step: " + Sim.steps;
+
+            if(top === current) {
+                if(top === EOF) {
+                    addLog("Matched EOF ($). Parse Tree Complete!", "text-green-600 font-bold");
+                    Sim.active = false;
+                    document.getElementById('sim-result').textContent = "PARSE SUCCESS";
+                    document.getElementById('step-btn').disabled = true;
+                    Sim.stack.pop();
+                } else {
+                    addLog(`Matched token: ${top}`);
+                    Sim.stack.pop();
+                    Sim.input.shift();
+                }
+            } else if(!G.nonTerminals.includes(top)) {
+                addLog(`Error: Expected terminal '${top}' but found '${current}'`, "text-red-600");
+                failSim();
+            } else {
+                const prod = G.parsingTable[top][current];
+                if(!prod) {
+                    addLog(`Error: No transition for [${top}, ${current}]`, "text-red-600");
+                    failSim();
+                } else {
+                    addLog(`Expand: ${top} → ${prod.join(' ')}`);
+                    Sim.stack.pop();
+                    
+                    if(prod[0] === EPS) {
+                        node.children.push({ symbol: "ε", children: [], isTerminal: true });
+                    } else {
+                        // Create child nodes and push to stack in reverse
+                        const childNodes = prod.map(s => ({
+                            symbol: s,
+                            children: [],
+                            isTerminal: !G.nonTerminals.includes(s)
+                        }));
+                        node.children.push(...childNodes);
+                        
+                        for(let i = childNodes.length - 1; i >= 0; i--) {
+                            Sim.stack.push({ symbol: childNodes[i].symbol, nodeRef: childNodes[i] });
+                        }
+                    }
+                }
+            }
+            updateSimUI();
+        }
+
+        function failSim() {
+            Sim.active = false;
+            document.getElementById('sim-result').textContent = "PARSE FAILED";
+            document.getElementById('step-btn').disabled = true;
+        }
+
+        function updateSimUI() {
+            // Update Stack Visual
+            const stackView = document.getElementById('visual-stack');
+            stackView.innerHTML = "";
+            Sim.stack.forEach(obj => {
+                const item = document.createElement('div');
+                item.className = 'w-full py-2 text-center rounded border border-[#E5E0D8] bg-white text-xs font-mono shadow-sm stack-item';
+                item.textContent = obj.symbol;
+                stackView.appendChild(item);
+            });
+
+            // Update Tree Visual
+            const treeContainer = document.getElementById('tree-root-container');
+            treeContainer.innerHTML = "";
+            if(Sim.root) {
+                treeContainer.appendChild(renderNode(Sim.root));
+            }
+        }
+
+        function renderNode(node) {
+            const container = document.createElement('div');
+            container.className = 'tree-node';
+            
+            const label = document.createElement('div');
+            const isLeaf = node.children.length === 0;
+            label.className = `px-3 py-1 rounded-md text-xs font-bold border ${isLeaf ? 'bg-[#FDFBF7] border-[#D0C9BE] text-[#7A7371]' : 'bg-[#B35A2D] text-white border-[#8A4522]'} shadow-sm z-10`;
+            label.textContent = node.symbol;
+            container.appendChild(label);
+
+            if(node.children.length > 0) {
+                const childrenContainer = document.createElement('div');
+                childrenContainer.className = 'tree-children';
+                node.children.forEach(child => {
+                    childrenContainer.appendChild(renderNode(child));
+                });
+                container.appendChild(childrenContainer);
+            }
+            return container;
+        }
+
+        function addLog(msg, colorClass = "text-[#5C5553]") {
+            const log = document.getElementById('sim-log-container');
+            const entry = document.createElement('div');
+            entry.className = `p-2 border-b border-[#E5E0D8] ${colorClass}`;
+            entry.innerHTML = `<span class="opacity-40">[Step ${Sim.steps}]</span> ${msg}`;
+            log.prepend(entry);
+        }
+
+        function resetGrammar() {
+            document.getElementById('grammar-input').value = `E -> T E'
+E' -> + T E' | eps
+T -> F T'
+T' -> * F T' | eps
+F -> ( E ) | id`;
+            processGrammar();
+        }
+
+        window.onload = () => processGrammar();
+    </script>
+</body>
+</html>
